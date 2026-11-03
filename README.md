@@ -13,6 +13,10 @@ The idea is Zed's multibuffer. The name comes from a comment by justinmk on
 [neovim#30463](https://github.com/neovim/neovim/issues/30463), where many
 buffers get stitched together into one "quilt".
 
+https://github.com/user-attachments/assets/58f7f814-67e0-4eae-adb8-2d1c6fb8b1b4
+
+`:Quilt refs`, a rename across four files, an edit in place, and one `:w`.
+
 ## What it does
 
 - Builds a quilt from the quickfix list, LSP references, `rg`, diagnostics,
