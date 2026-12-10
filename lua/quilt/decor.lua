@@ -195,18 +195,22 @@ local function draw_treesitter(qbuf, by_src, order)
   end
 end
 
-local fallback_signs = { "E", "W", "I", "H" }
+local SEVERITY_NAMES = { "Error", "Warn", "Info", "Hint" }
 
-local function sign_text(sev)
+-- Sign text per severity: the user's diagnostic config, else the first letter of its name.
+local function sign_texts()
   local ok, cfg = pcall(vim.diagnostic.config)
   local signs = ok and cfg and cfg.signs
-  if type(signs) == "table" and type(signs.text) == "table" and signs.text[sev] then
-    return signs.text[sev]
+  local custom = type(signs) == "table" and type(signs.text) == "table" and signs.text or {}
+  local out = {}
+  for sev, name in ipairs(SEVERITY_NAMES) do
+    out[sev] = custom[sev] or name:sub(1, 1)
   end
-  return fallback_signs[sev]
+  return out
 end
 
 local function draw_diagnostics(qbuf, by_src, order)
+  local signs = sign_texts()
   for _, src in ipairs(order) do
     local group = by_src[src]
     if api.nvim_buf_is_valid(src) then
@@ -215,7 +219,7 @@ local function draw_diagnostics(qbuf, by_src, order)
         if s then
           local off = s.q_start - s.src_start
           local sev = d.severity or vim.diagnostic.severity.ERROR
-          local name = ({ "Error", "Warn", "Info", "Hint" })[sev] or "Error"
+          local name = SEVERITY_NAMES[sev] or "Error"
           local last = s.src_start + s.count - 1
           local end_row, end_col = d.end_lnum or d.lnum, d.end_col
           if end_row > last then
@@ -229,7 +233,7 @@ local function draw_diagnostics(qbuf, by_src, order)
             end_row = end_row + off,
             end_col = end_col or 0,
             hl_group = "DiagnosticUnderline" .. name,
-            sign_text = sign_text(sev),
+            sign_text = signs[sev],
             sign_hl_group = "DiagnosticSign" .. name,
             virt_text = { { first_line, "DiagnosticVirtualText" .. name } },
             virt_text_pos = "eol",
