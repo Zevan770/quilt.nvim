@@ -314,6 +314,7 @@ B.resync(qbuf)         -- reread every span from its source
 B.write(qbuf)          -- write changed sources
 B.pending(qbuf)        -- number of queued edits not yet applied
 B.flush(qbuf)          -- apply queued edits now (not from inside on_lines)
+B.view(qbuf, fn)       -- flush, then apply fn(model)'s expand/shrink/remove edits
 ```
 
 `opts` for `open`: `title` (string), `created` (bufnrs the quilt may unload

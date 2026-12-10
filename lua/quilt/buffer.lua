@@ -453,8 +453,8 @@ local function enqueue_quilt_edits(st, edits)
   end
 end
 
--- Quilt-only edits (expand, shrink, drop) change what the quilt shows, never a source. Flush before asking the
--- model for them, so they are computed against what the quilt shows.
+-- View edits change what the quilt shows, never a source. They must come from the model after a flush, or the
+-- snapshot below takes in quilt edits that never reached a source. M.view and on_detach flush first.
 local function apply_view_edits(st, edits)
   without_undo(st, function()
     for _, e in ipairs(edits) do
@@ -733,14 +733,20 @@ local function actions(st, opts)
     end,
     expand = with_span(function(span)
       local n = opts.context
-      apply_view_edits(st, st.model:expand(span.id, n, n, api.nvim_buf_line_count(span.src)))
+      M.view(st.qbuf, function(model)
+        return model:expand(span.id, n, n, api.nvim_buf_line_count(span.src))
+      end)
     end),
     shrink = with_span(function(span)
       local n = opts.context
-      apply_view_edits(st, st.model:shrink(span.id, n, n))
+      M.view(st.qbuf, function(model)
+        return model:shrink(span.id, n, n)
+      end)
     end),
     drop = with_span(function(span)
-      apply_view_edits(st, st.model:remove(span.id))
+      M.view(st.qbuf, function(model)
+        return model:remove(span.id)
+      end)
     end),
     hover = with_pos(lsp.hover),
     definition = with_pos(function(pos)
@@ -949,6 +955,18 @@ function M.flush(qbuf)
   local st = M.get(qbuf)
   if st and (#st.queue > 0 or st.dirty or st.raced) then
     flush(st)
+  end
+end
+
+---Change what the quilt shows without touching a source. Flushes, then applies the edits `fn` gets from the
+---model: `expand`, `shrink` or `remove`. Clears the quilt's undo history; each source keeps its own.
+---@param qbuf integer
+---@param fn fun(model: quilt.Model): quilt.QEdit[]
+function M.view(qbuf, fn)
+  local st = M.get(qbuf)
+  if st then
+    M.flush(qbuf)
+    apply_view_edits(st, fn(st.model))
   end
 end
 
