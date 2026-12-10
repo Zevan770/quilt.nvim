@@ -1,4 +1,5 @@
 -- The quilt buffer: owns the model and keeps the quilt and its sources in sync both ways.
+-- Lists are sliced with vim.list_slice: `unpack` fails past about 8000 values in LuaJIT.
 local Model = require("quilt.model")
 local decor = require("quilt.decor")
 
@@ -23,7 +24,7 @@ local M = {}
 ---@field base { spans: quilt.Span[], rows: table<integer, string[]>, n: integer, seq: integer } last sync
 ---@field scheduled boolean? a flush is scheduled
 ---@field dirty boolean? the quilt has edits not in the sources yet
----@field raced boolean? sources changed while the quilt was dirty; the flush merges per span
+---@field raced boolean? the quilt and a source both changed since the last sync; the flush merges per span
 ---@field wiped boolean? the last quilt edit deleted every row
 ---@field pending_ins { row: integer, count: integer, above: boolean }? an edge insertion, settled after the command
 ---@field intent "above"|"below"|nil set by `o`, `O` and the puts for the next insertion
@@ -468,7 +469,7 @@ end
 -- Quilt edits that follow a source change. The model already moved; the quilt catches up.
 local function follow_source(st, edits)
   if st.dirty or st.raced then
-    -- The quilt has edits of its own that aren't in the sources yet. The flush rereads instead.
+    -- The quilt has edits of its own that aren't in the sources yet. The flush merges per span instead.
     st.raced = true
     schedule_flush(st)
   else
