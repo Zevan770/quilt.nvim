@@ -27,11 +27,6 @@ function M.setup_highlights()
   end
 end
 
-local function priority_base()
-  local hl = vim.hl or vim.highlight
-  return hl.priorities.treesitter
-end
-
 --- The span whose rows hold `row`, by binary search. `field` says which rows: "q_start" for quilt rows,
 --- "src_start" for source rows. `spans` must be sorted by that field and have no collapsed span.
 ---@param spans quilt.Span[]
@@ -101,13 +96,7 @@ local function draw_headers(qbuf, spans)
 end
 
 local function project_capture(qbuf, s, lang, name, node, metadata)
-  local range = vim.treesitter.get_range(node, s.src, metadata)
-  local sr, sc, er, ec
-  if #range >= 6 then
-    sr, sc, er, ec = range[1], range[2], range[4], range[5]
-  else
-    sr, sc, er, ec = range[1], range[2], range[3], range[4]
-  end
+  local sr, sc, _, er, ec = unpack(vim.treesitter.get_range(node, s.src, metadata))
   local first, stop = s.src_start, s.src_start + s.count
   if er < first or sr >= stop or (er == first and ec == 0 and sr < first) then
     return
@@ -121,7 +110,7 @@ local function project_capture(qbuf, s, lang, name, node, metadata)
   if sr == er and sc >= ec then
     return
   end
-  local prio = tonumber(metadata.priority) or tonumber((metadata[name] or {}).priority) or priority_base()
+  local prio = tonumber(metadata.priority) or tonumber((metadata[name] or {}).priority) or vim.hl.priorities.treesitter
   local off = s.q_start - s.src_start
   api.nvim_buf_set_extmark(qbuf, ns_hl, sr + off, sc, {
     end_row = er + off,
