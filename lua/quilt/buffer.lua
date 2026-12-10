@@ -19,11 +19,6 @@ local function alive(st)
   return st and not st.dead and api.nvim_buf_is_valid(st.qbuf) and api.nvim_buf_is_loaded(st.qbuf)
 end
 
--- t[i..j] as a new list. `unpack` fails past about 8000 values in LuaJIT.
-local function slice(t, i, j)
-  return vim.list_slice(t, i, j)
-end
-
 local NS = api.nvim_create_namespace("quilt.marks")
 
 -- Quilt edits may point at source rows. Read them now, while the rows still hold the text the model saw.
@@ -138,7 +133,7 @@ local function snapshot(st)
   st.base = { spans = spans, rows = {}, n = #lines, seq = seq }
   local counts = {}
   for _, s in ipairs(spans) do
-    st.base.rows[s.id] = slice(lines, s.q_start + 1, s.q_start + s.count)
+    st.base.rows[s.id] = vim.list_slice(lines, s.q_start + 1, s.q_start + s.count)
     counts[s.id] = s.count
   end
   -- Undo and redo land on a state seen before. Remember who owned which rows in each one, so any way back
@@ -300,7 +295,7 @@ local function commit(st)
   local conflict, broke = false, {}
   for i, s in ipairs(spans) do
     local base = st.base.rows[s.id]
-    local new = slice(qlines, starts[i] + 1, starts[i + 1] or n)
+    local new = vim.list_slice(qlines, starts[i] + 1, starts[i + 1] or n)
     if not same(base, new) then
       local span = st.model:find(s.id)
       local loaded = span and api.nvim_buf_is_loaded(span.src)
@@ -313,7 +308,7 @@ local function commit(st)
         broke[span.src] = true
       else
         local pre, suf = trim(base, new)
-        local e = st.model:replace(s.id, pre, #base - suf, slice(new, pre + 1, #new - suf))
+        local e = st.model:replace(s.id, pre, #base - suf, vim.list_slice(new, pre + 1, #new - suf))
         if not st.undo_broken[e.src] then
           st.undo_broken[e.src] = true
           break_undo(e.src)
@@ -417,7 +412,7 @@ local function source_hunks(old, new, first)
       hunks[#hunks + 1] = { row + k, row + k + 1, { new[sb + k] } }
     end
     if pairs_n == 0 or ca ~= cb then
-      hunks[#hunks + 1] = { row + pairs_n, row + ca, slice(new, sb + pairs_n, sb + cb - 1) }
+      hunks[#hunks + 1] = { row + pairs_n, row + ca, vim.list_slice(new, sb + pairs_n, sb + cb - 1) }
     end
     offset = offset + cb - ca
   end
@@ -469,7 +464,7 @@ function attach_source(st, src)
         return true
       end
       local cache = st.cache[buf]
-      local old = slice(cache, first + 1, last_old)
+      local old = vim.list_slice(cache, first + 1, last_old)
       local lines = api.nvim_buf_get_lines(buf, first, last_new, false)
       local delta = #lines - #old
       if delta ~= 0 then
