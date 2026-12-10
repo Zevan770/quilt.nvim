@@ -5,7 +5,31 @@ local decor = require("quilt.decor")
 local api = vim.api
 local M = {}
 
----@type table<integer, table>
+-- Everything one quilt keeps between events. Buffer sets map a bufnr to true.
+---@class quilt.State
+---@field qbuf integer
+---@field model quilt.Model
+---@field queue { first: integer, last: integer, lines: string[] }[] quilt edits from sources, applied by the flush
+---@field applying table<integer, true> buffers we are writing; their on_lines ignores our own change
+---@field attached table<integer, true> sources with on_lines attached
+---@field touched table<integer, true> sources `:w` writes and 'modified' follows
+---@field created table<integer, true> buffers loaded for this quilt, unloaded when it closes
+---@field marks table<integer, integer> span id -> extmark id at the span's first quilt row
+---@field cache table<integer, string[]> each source's lines as last seen, to diff its changes
+---@field layouts table<integer, table<integer, integer>> undo seq -> span id -> rows it owns
+---@field undo_broken table<integer, true> sources whose undo step this commit already split
+---@field last_row integer cursor row before the latest edit
+---@field timer uv.uv_timer_t debounces render
+---@field base { spans: quilt.Span[], rows: table<integer, string[]>, n: integer, seq: integer } last sync
+---@field scheduled boolean? a flush is scheduled
+---@field dirty boolean? the quilt has edits not in the sources yet
+---@field raced boolean? sources changed while the quilt was dirty; the flush merges per span
+---@field wiped boolean? the last quilt edit deleted every row
+---@field pending_ins { row: integer, count: integer, above: boolean }? an edge insertion, settled after the command
+---@field intent "above"|"below"|nil set by `o`, `O` and the puts for the next insertion
+---@field dead boolean? closed
+
+---@type table<integer, quilt.State>
 local states = {}
 local counter = 0
 local RENDER_DELAY = 40
@@ -782,6 +806,7 @@ function M.open(ranges, opts)
   opts.context = opts.context or 3
   counter = counter + 1
   local qbuf = api.nvim_create_buf(true, false) -- listed, so `:bd` fires BufDelete
+  ---@type quilt.State
   local st = {
     qbuf = qbuf,
     model = Model.new(ranges),
