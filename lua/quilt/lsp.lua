@@ -21,9 +21,12 @@ local function clients_for(pos, method)
   return list
 end
 
+local function encoding(client)
+  return client.offset_encoding or "utf-16"
+end
+
 local function position(client, pos)
-  local enc = client.offset_encoding or "utf-16"
-  return { line = pos.row, character = vim.lsp.util.character_offset(pos.src, pos.row, pos.col, enc) }
+  return { line = pos.row, character = vim.lsp.util.character_offset(pos.src, pos.row, pos.col, encoding(client)) }
 end
 
 local function params_for(client, pos)
@@ -51,8 +54,7 @@ end
 
 ---@param pos quilt.Pos
 function M.hover(pos)
-  local clients = clients_for(pos, "textDocument/hover")
-  local client = clients[1]
+  local client = clients_for(pos, "textDocument/hover")[1]
   if not client then
     return
   end
@@ -74,12 +76,11 @@ end
 
 local function jump(method, pos, opts)
   opts = opts or {}
-  local clients = clients_for(pos, method)
-  local client = clients[1]
+  local client = clients_for(pos, method)[1]
   if not client then
     return
   end
-  local enc = client.offset_encoding or "utf-16"
+  local enc = encoding(client)
   client:request(method, params_for(client, pos), function(err, result)
     if err then
       return report(err)
@@ -153,8 +154,7 @@ end
 ---@param pos quilt.Pos
 ---@param new_name? string
 function M.rename(pos, new_name)
-  local clients = clients_for(pos, "textDocument/rename")
-  local client = clients[1]
+  local client = clients_for(pos, "textDocument/rename")[1]
   if not client then
     return
   end
@@ -169,7 +169,7 @@ function M.rename(pos, new_name)
         return report(err)
       end
       if result and result ~= vim.NIL then
-        vim.lsp.util.apply_workspace_edit(result, client.offset_encoding or "utf-16")
+        vim.lsp.util.apply_workspace_edit(result, encoding(client))
       end
     end, pos.src)
   end
@@ -182,9 +182,8 @@ function M.rename(pos, new_name)
 end
 
 local function run_action(client, action, src)
-  local enc = client.offset_encoding or "utf-16"
   if action.edit then
-    vim.lsp.util.apply_workspace_edit(action.edit, enc)
+    vim.lsp.util.apply_workspace_edit(action.edit, encoding(client))
   end
   local command = type(action.command) == "table" and action.command or (action.command and action)
   if command then
