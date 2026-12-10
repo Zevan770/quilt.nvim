@@ -72,7 +72,7 @@ function M.open_hits(hits, title)
   end
   local sources = require("quilt.sources")
   local ranges, created = sources.to_ranges(hits, M.config.context)
-  if #require("quilt.model").new(ranges):spans() == 0 then
+  if #ranges == 0 then
     sources.unload(created)
     notify("nothing to show for " .. title)
     return
