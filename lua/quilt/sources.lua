@@ -131,22 +131,32 @@ function M.parse_diff(lines, root)
   return hits
 end
 
+-- Callbacks always run on a later tick, even for an error found up front.
+local function fail_soon(cb, err)
+  vim.schedule(function()
+    cb(nil, err)
+  end)
+end
+
 --- Run a command on the main loop's behalf. `cb(result)` gets a vim.SystemCompleted,
 --- or nil and an error string when the program can't start.
 local function run(cmd, cwd, cb)
-  local ok, err = pcall(
-    vim.system,
-    cmd,
-    { cwd = cwd, text = true },
-    vim.schedule_wrap(function(res)
-      cb(res)
-    end)
-  )
+  local ok, err = pcall(vim.system, cmd, { cwd = cwd, text = true }, vim.schedule_wrap(cb))
   if not ok then
-    vim.schedule(function()
-      cb(nil, tostring(err))
-    end)
+    fail_soon(cb, tostring(err))
   end
+end
+
+---@param res vim.SystemCompleted
+local function stdout_lines(res)
+  return vim.split(res.stdout or "", "\n", { plain = true, trimempty = true })
+end
+
+---@param res vim.SystemCompleted
+---@param fallback string used when stderr is empty
+local function stderr_or(res, fallback)
+  local msg = vim.trim(res.stderr or "")
+  return msg ~= "" and msg or fallback
 end
 
 --- Search with ripgrep.
@@ -156,22 +166,18 @@ end
 function M.grep(pattern, opts, cb)
   local cwd = (opts and opts.cwd) or vim.fn.getcwd()
   if vim.fn.executable("rg") == 0 then
-    vim.schedule(function()
-      cb(nil, "rg not found")
-    end)
-    return
+    return fail_soon(cb, "rg not found")
   end
   local cmd = { "rg", "--vimgrep", "--no-heading", "--color=never", "--", pattern }
   run(cmd, cwd, function(res, err)
     if not res then
-      return cb(nil, err == nil and "rg not found" or "rg not found: " .. err)
+      return cb(nil, "rg not found: " .. err)
     end
-    local out = vim.split(res.stdout or "", "\n", { plain = true, trimempty = true })
+    local out = stdout_lines(res)
     if res.code == 0 or res.code == 1 or (res.code == 2 and #out > 0) then
       return cb(M.parse_vimgrep(out, cwd))
     end
-    local msg = vim.trim(res.stderr or "")
-    cb(nil, msg ~= "" and msg or ("rg exited with code " .. res.code))
+    cb(nil, stderr_or(res, "rg exited with code " .. res.code))
   end)
 end
 
@@ -182,27 +188,20 @@ end
 function M.git(ref, opts, cb)
   local cwd = (opts and opts.cwd) or vim.fn.getcwd()
   if vim.fn.executable("git") == 0 then
-    vim.schedule(function()
-      cb(nil, "git not found")
-    end)
-    return
+    return fail_soon(cb, "git not found")
   end
   if ref == "" then
     ref = nil
   end
   if ref and ref:sub(1, 1) == "-" then
-    vim.schedule(function()
-      cb(nil, "invalid git ref: " .. ref)
-    end)
-    return
+    return fail_soon(cb, "invalid git ref: " .. ref)
   end
   run({ "git", "rev-parse", "--show-toplevel" }, cwd, function(res, err)
     if not res then
       return cb(nil, err)
     end
     if res.code ~= 0 then
-      local msg = vim.trim(res.stderr or "")
-      return cb(nil, msg ~= "" and msg or "not a git repository")
+      return cb(nil, stderr_or(res, "not a git repository"))
     end
     local root = vim.trim(res.stdout or "")
     local cmd = {
@@ -225,11 +224,9 @@ function M.git(ref, opts, cb)
         return cb(nil, derr)
       end
       if dres.code ~= 0 then
-        local msg = vim.trim(dres.stderr or "")
-        return cb(nil, msg ~= "" and msg or ("git diff exited with code " .. dres.code))
+        return cb(nil, stderr_or(dres, "git diff exited with code " .. dres.code))
       end
-      local out = vim.split(dres.stdout or "", "\n", { plain = true, trimempty = true })
-      cb(M.parse_diff(out, root))
+      cb(M.parse_diff(stdout_lines(dres), root))
     end)
   end)
 end
