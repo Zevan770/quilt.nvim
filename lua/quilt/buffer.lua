@@ -93,7 +93,7 @@ end
 
 local function render_now(st)
   if alive(st) then
-    decor.render(st.qbuf, st.model:spans(), {})
+    decor.render(st.qbuf, st.model:spans())
   end
 end
 

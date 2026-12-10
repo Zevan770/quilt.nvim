@@ -281,7 +281,7 @@ L.code_action(pos)           -- vim.ui.select, then apply edit or command
 
 ```lua
 local D = require("quilt.decor")
-D.render(qbuf, spans, opts)   -- headers, highlights, diagnostics; idempotent
+D.render(qbuf, spans)         -- headers, highlights, diagnostics; idempotent
 D.lnum(qbuf, qrow)            -- string for the status column
 D.statuscolumn                -- the 'statuscolumn' expression string
 D.setup_highlights()          -- default links for the Quilt* groups

@@ -271,8 +271,7 @@ end
 --- Draw headers for every span, then highlights and diagnostics for the visible ones. Idempotent.
 ---@param qbuf integer
 ---@param spans quilt.Span[]
----@param opts? table reserved
-function M.render(qbuf, spans, opts) -- luacheck: ignore opts
+function M.render(qbuf, spans)
   if not api.nvim_buf_is_valid(qbuf) then
     return
   end
