@@ -32,19 +32,23 @@ local function priority_base()
   return hl.priorities.treesitter
 end
 
----@param spans quilt.Span[] sorted by q_start
----@return quilt.Span|nil, integer|nil
-local function span_at(spans, qrow)
+--- The span whose rows hold `row`, by binary search. `field` says which rows: "q_start" for quilt rows,
+--- "src_start" for source rows. `spans` must be sorted by that field and have no collapsed span.
+---@param spans quilt.Span[]
+---@param field "q_start"|"src_start"
+---@param row integer
+---@return quilt.Span?
+local function span_at(spans, field, row)
   local lo, hi = 1, #spans
   while lo <= hi do
     local mid = math.floor((lo + hi) / 2)
     local s = spans[mid]
-    if qrow < s.q_start then
+    if row < s[field] then
       hi = mid - 1
-    elseif qrow >= s.q_start + s.count then
+    elseif row >= s[field] + s.count then
       lo = mid + 1
     else
-      return s, s.src_start + (qrow - s.q_start)
+      return s
     end
   end
 end
@@ -54,8 +58,8 @@ end
 ---@param qrow integer 0-based quilt row
 ---@return string
 function M.lnum(qbuf, qrow)
-  local _, srow = span_at(saved[qbuf] or {}, qrow)
-  return srow and tostring(srow + 1) or ""
+  local s = span_at(saved[qbuf] or {}, "q_start", qrow)
+  return s and tostring(s.src_start + qrow - s.q_start + 1) or ""
 end
 
 --- Status column body. Arguments default to v:lnum and v:virtnum.
@@ -218,22 +222,7 @@ local function draw_diagnostics(qbuf, by_src, order)
     local group = by_src[src]
     if api.nvim_buf_is_valid(src) then
       for _, d in ipairs(vim.diagnostic.get(src)) do
-        local s
-        local srow = d.lnum
-        -- group is sorted by src_start, so binary search on source rows
-        local lo, hi = 1, #group
-        while lo <= hi do
-          local mid = math.floor((lo + hi) / 2)
-          local g = group[mid]
-          if srow < g.src_start then
-            hi = mid - 1
-          elseif srow >= g.src_start + g.count then
-            lo = mid + 1
-          else
-            s = g
-            break
-          end
-        end
+        local s = span_at(group, "src_start", d.lnum)
         if s then
           local off = s.q_start - s.src_start
           local sev = d.severity or vim.diagnostic.severity.ERROR
