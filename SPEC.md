@@ -339,12 +339,13 @@ How sync works:
    mark back at its span's `q_start`.
 5. A pure insertion of whole lines at a span's first row is the one case the
    marks can't decide: `o` on the last row of the span above and `O` on the
-   first row of the span below give the same change. `on_lines` handles it
-   at once. Undo and redo normally replay a stored layout instead (10).
-   Otherwise the cursor row before the edit decides: a row above the
-   insertion moves those marks below the new lines, so they join the span
-   above. A
-   `CursorMoved` and `CursorMovedI` autocmd records the cursor row.
+   first row of the span below give the same change. A key that recorded
+   intent (10) decides it at once, in `on_lines`. Any other pure insertion
+   waits until the command is over. Then the cursor row before the edit
+   decides: a row above the insertion moves those marks below the new
+   lines, so they join the span above. A `CursorMoved` and `CursorMovedI`
+   autocmd records the cursor row. Undo and redo use neither: they replay a
+   stored layout when one fits (10).
 6. A quilt with no rows left, after `:%d`, still holds one empty line. When
    every mark sits at row 0 and the quilt is that one empty line, every span
    is collapsed and the line belongs to no span.
