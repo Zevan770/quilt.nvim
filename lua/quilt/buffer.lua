@@ -622,17 +622,20 @@ local function cleanup(st)
   st.timer:close()
   local qbuf = st.qbuf
   vim.schedule(function()
-    for buf in pairs(st.created) do
-      local used = false
-      for _, other in pairs(states) do
-        for _, s in ipairs(other.model:spans()) do
-          used = used or s.src == buf
-        end
-      end
-      if not used and api.nvim_buf_is_loaded(buf) and not vim.bo[buf].modified and #vim.fn.win_findbuf(buf) == 0 then
-        pcall(api.nvim_buf_delete, buf, { unload = true })
+    -- Another quilt may show a buffer this one loaded.
+    local used = {}
+    for _, other in pairs(states) do
+      for _, s in ipairs(other.model:spans()) do
+        used[s.src] = true
       end
     end
+    local unused = {}
+    for buf in pairs(st.created) do
+      if not used[buf] then
+        unused[#unused + 1] = buf
+      end
+    end
+    require("quilt.sources").unload(unused)
     if api.nvim_buf_is_valid(qbuf) then
       pcall(api.nvim_buf_delete, qbuf, { force = true })
     end

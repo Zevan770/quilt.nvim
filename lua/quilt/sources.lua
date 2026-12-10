@@ -301,4 +301,14 @@ function M.to_ranges(hits, context)
   return ranges, created
 end
 
+--- Unload buffers `to_ranges` loaded, unless they are modified or shown in a window.
+---@param bufs integer[]
+function M.unload(bufs)
+  for _, b in ipairs(bufs) do
+    if vim.api.nvim_buf_is_loaded(b) and not vim.bo[b].modified and #vim.fn.win_findbuf(b) == 0 then
+      pcall(vim.api.nvim_buf_delete, b, { unload = true })
+    end
+  end
+end
+
 return M

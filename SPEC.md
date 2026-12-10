@@ -235,6 +235,7 @@ S.git(ref?, opts, cb)           -- async; cb(hits | nil, err)
 S.parse_vimgrep(lines)          -- pure, used by grep
 S.parse_diff(lines)             -- pure, used by git
 S.to_ranges(hits, context)      -- loads buffers -> quilt.Range[]
+S.unload(bufs)                  -- unloads them again when unmodified and not shown
 ```
 
 - `to_ranges` resolves `path` to a bufnr with `bufadd` and `bufload`, marks

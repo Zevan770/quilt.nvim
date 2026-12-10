@@ -56,14 +56,6 @@ local function estimate(hits, context)
   return n
 end
 
-local function unload(bufs)
-  for _, b in ipairs(bufs) do
-    if vim.api.nvim_buf_is_loaded(b) and not vim.bo[b].modified and #vim.fn.win_findbuf(b) == 0 then
-      pcall(vim.api.nvim_buf_delete, b, { unload = true })
-    end
-  end
-end
-
 ---Build a quilt from hits and show it in the current window.
 ---@param hits quilt.Hit[]
 ---@param title string
@@ -78,9 +70,10 @@ function M.open_hits(hits, title)
     notify(("%d excerpts is over max_excerpts (%d)"):format(guess, M.config.max_excerpts), vim.log.levels.WARN)
     return
   end
-  local ranges, created = require("quilt.sources").to_ranges(hits, M.config.context)
+  local sources = require("quilt.sources")
+  local ranges, created = sources.to_ranges(hits, M.config.context)
   if #require("quilt.model").new(ranges):spans() == 0 then
-    unload(created)
+    sources.unload(created)
     notify("nothing to show for " .. title)
     return
   end
