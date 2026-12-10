@@ -26,22 +26,19 @@ function M.from_qf(list)
   list = list or vim.fn.getqflist()
   local hits = {}
   for _, item in ipairs(list) do
-    local hit
     if item.valid ~= 0 then
       local row = math.max((item.lnum or 0) - 1, 0)
       local end_lnum = item.end_lnum
       local end_row = (end_lnum and end_lnum > row + 1) and end_lnum or nil
       if item.bufnr and item.bufnr > 0 and vim.api.nvim_buf_is_valid(item.bufnr) then
-        hit = { bufnr = item.bufnr, row = row, end_row = end_row, text = item.text }
+        hits[#hits + 1] = { bufnr = item.bufnr, row = row, end_row = end_row, text = item.text }
       elseif item.filename and item.filename ~= "" then
-        hit = { path = absolute(item.filename, vim.fn.getcwd()), row = row, end_row = end_row, text = item.text }
+        local path = absolute(item.filename, vim.fn.getcwd())
+        hits[#hits + 1] = { path = path, row = row, end_row = end_row, text = item.text }
       end
     end
-    hits[#hits + 1] = hit
   end
-  return vim.tbl_filter(function(h)
-    return h ~= nil
-  end, hits)
+  return hits
 end
 
 -- A quilt never shows another quilt's rows.
