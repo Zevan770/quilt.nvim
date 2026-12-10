@@ -119,14 +119,17 @@ lua/quilt/
   sources.lua  hits from qf / grep / diagnostics / git, hits -> ranges
   lsp.lua      LSP requests against a source position
   decor.lua    headers, status column, highlight and diagnostic projection
-  buffer.lua   the quilt buffer: two-way sync, write, keys
+  buffer.lua   the quilt buffer: two-way sync, write, edge-intent keys
+  actions.lua  action keys in a quilt: open, move, expand, shrink, drop, LSP
   init.lua     setup, config, commands entry points
 plugin/quilt.lua  the :Quilt command
 ```
 
 Only `buffer.lua` and `init.lua` know about all the other modules.
 `model.lua` knows nothing about Neovim. `lsp.lua`, `decor.lua`, and
-`sources.lua` know nothing about the quilt buffer's sync.
+`sources.lua` know nothing about the quilt buffer's sync. `actions.lua`
+reads the model and changes what the quilt shows only through
+`buffer.view`.
 
 ### Shared types
 
