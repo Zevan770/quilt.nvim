@@ -641,13 +641,6 @@ local function cursor(st)
   return span, src_row, pos[2]
 end
 
-local function lsp_pos(st)
-  local span, src_row, col = cursor(st)
-  if span then
-    return { src = span.src, row = src_row, col = col }
-  end
-end
-
 local function jump_in_quilt(st)
   return function(buf, row, col)
     local q = st.model:to_quilt(buf, row)
@@ -700,14 +693,11 @@ local function actions(st, opts)
     end
   end
   local function with_pos(fn)
-    return function()
-      M.flush(st.qbuf)
-      local pos = lsp_pos(st)
-      if pos then
-        fn(pos)
-      end
-    end
+    return with_span(function(span, src_row, col)
+      fn({ src = span.src, row = src_row, col = col })
+    end)
   end
+  local in_quilt = { on_location = jump_in_quilt(st) }
   return {
     open = with_span(function(span, src_row, col)
       vim.cmd("normal! m'")
@@ -734,14 +724,12 @@ local function actions(st, opts)
     end),
     hover = with_pos(lsp.hover),
     definition = with_pos(function(pos)
-      lsp.definition(pos, { on_location = jump_in_quilt(st) })
+      lsp.definition(pos, in_quilt)
     end),
     implementation = with_pos(function(pos)
-      lsp.implementation(pos, { on_location = jump_in_quilt(st) })
+      lsp.implementation(pos, in_quilt)
     end),
-    rename = with_pos(function(pos)
-      lsp.rename(pos)
-    end),
+    rename = with_pos(lsp.rename),
     code_action = with_pos(lsp.code_action),
     references = with_pos(function(pos)
       lsp.references(pos, function(hits, err)
