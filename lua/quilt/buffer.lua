@@ -433,6 +433,19 @@ local function enqueue_quilt_edits(st, edits)
   end
 end
 
+-- Quilt-only edits (expand, shrink, drop) change what the quilt shows, never a source. Flush before asking the
+-- model for them, so they are computed against what the quilt shows.
+local function apply_view_edits(st, edits)
+  without_undo(st, function()
+    for _, e in ipairs(edits) do
+      set_lines(st, st.qbuf, e.first, e.last, literal(e))
+    end
+  end)
+  place_marks(st)
+  snapshot(st)
+  render_now(st)
+end
+
 -- Quilt edits that follow a source change. The model already moved; the quilt catches up.
 local function follow_source(st, edits)
   if st.dirty or st.raced then
@@ -494,18 +507,13 @@ function attach_source(st, src)
           M.flush(st.qbuf)
           return
         end
-        without_undo(st, function()
-          for _, s in ipairs(st.model:spans()) do
-            if s.src == buf then
-              for _, e in ipairs(st.model:remove(s.id)) do
-                set_lines(st, st.qbuf, e.first, e.last, {})
-              end
-            end
+        local edits = {}
+        for _, s in ipairs(st.model:spans()) do
+          if s.src == buf then
+            vim.list_extend(edits, st.model:remove(s.id))
           end
-        end)
-        place_marks(st)
-        snapshot(st)
-        render_now(st)
+        end
+        apply_view_edits(st, edits)
       end)
     end,
   })
@@ -584,19 +592,6 @@ function on_quilt_lines(st, first, last_old, last_new)
   st.dirty = true
   schedule_flush(st)
   schedule_render(st)
-end
-
--- Quilt-only edits (expand, shrink, drop) change what the quilt shows, never a source.
-local function apply_view_edits(st, edits)
-  M.flush(st.qbuf)
-  without_undo(st, function()
-    for _, e in ipairs(edits) do
-      set_lines(st, st.qbuf, e.first, e.last, literal(e))
-    end
-  end)
-  place_marks(st)
-  snapshot(st)
-  render_now(st)
 end
 
 local function cleanup(st)
