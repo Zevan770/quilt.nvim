@@ -199,28 +199,26 @@ local function derive_starts(st, spans)
 end
 
 -- `o` on the last row of one span and `O` on the first row of the next look the same. See SPEC "How sync works" 5.
-local function settle_insertion(st, p, count, above)
-  if p == 0 then
+-- The marks at `row` stay put, so the new rows join the span below, unless they belong `above`: then those marks
+-- move past them.
+local function settle_insertion(st, row, count, above)
+  if row == 0 or not above then
     return
   end
-  local at = {}
-  local spans = st.base.spans
-  local owner
-  for i, s in ipairs(spans) do
+  for _, s in ipairs(st.base.spans) do
     local r, c = mark_pos(st, s)
-    if r == p and c == 0 then
-      at[#at + 1] = s
-      owner = i
+    if r == row and c == 0 then
+      api.nvim_buf_set_extmark(st.qbuf, NS, row + count, 0, { id = st.marks[s.id], right_gravity = false })
     end
   end
-  if not owner then
-    return
-  end
-  if above then
-    for _, s in ipairs(at) do
-      api.nvim_buf_set_extmark(st.qbuf, NS, p + count, 0, { id = st.marks[s.id], right_gravity = false })
-    end
-    return true
+end
+
+-- The command is over, so a pending put or `.` at an edge did nothing else: decide it now.
+local function settle_pending(st)
+  local ins = st.pending_ins
+  if ins then
+    st.pending_ins = nil
+    settle_insertion(st, ins.row, ins.count, ins.above)
   end
 end
 
@@ -275,12 +273,7 @@ local function record_between(st)
   if st.layouts[seq] then
     return
   end
-  -- The command is over, so a pending put or `.` at an edge did nothing else: decide it now.
-  local ins = st.pending_ins
-  if ins then
-    settle_insertion(st, ins[1], ins[2], ins[3])
-    st.pending_ins = nil
-  end
+  settle_pending(st)
   local spans = st.base.spans
   local starts, _, n = derive_starts(st, spans)
   local counts = {}
@@ -300,10 +293,7 @@ local function commit(st)
     starts, qlines, n = layout_starts(st, spans, st.layouts[seq])
   end
   if not starts then
-    local ins = st.pending_ins
-    if ins then
-      settle_insertion(st, ins[1], ins[2], ins[3])
-    end
+    settle_pending(st)
     starts, qlines, n = derive_starts(st, spans)
   end
   st.pending_ins, st.wiped = nil, nil
@@ -578,8 +568,8 @@ function on_quilt_lines(st, first, last_old, last_new)
   local ins = st.pending_ins
   if ins then
     -- Typing into the new lines (`ox<Esc>`, `.`) keeps the insertion whole; anything else cancels it.
-    if first >= ins[1] and last_old <= ins[1] + ins[2] then
-      ins[2] = ins[2] + last_new - last_old
+    if first >= ins.row and last_old <= ins.row + ins.count then
+      ins.count = ins.count + last_new - last_old
     else
       st.pending_ins = nil
     end
@@ -590,7 +580,7 @@ function on_quilt_lines(st, first, last_old, last_new)
       st.intent = nil -- one insertion per `o` or `O`
     elseif not st.dirty then
       -- Decided at the flush, and only when the command did nothing else (`:put`, `.`, `:normal! p`).
-      st.pending_ins = { first, last_new - first, st.last_row < first }
+      st.pending_ins = { row = first, count = last_new - first, above = st.last_row < first }
     end
   end
   st.dirty = true
