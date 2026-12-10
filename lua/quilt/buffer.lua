@@ -433,6 +433,17 @@ local function enqueue_quilt_edits(st, edits)
   end
 end
 
+-- Quilt edits that follow a source change. The model already moved; the quilt catches up.
+local function follow_source(st, edits)
+  if st.dirty or st.raced then
+    -- The quilt has edits of its own that aren't in the sources yet. The flush rereads instead.
+    st.raced = true
+    schedule_flush(st)
+  else
+    enqueue_quilt_edits(st, edits)
+  end
+end
+
 function attach_source(st, src)
   if st.attached[src] then
     return
@@ -459,26 +470,13 @@ function attach_source(st, src)
         return
       end
       for _, h in ipairs(source_hunks(old, lines, first)) do
-        local edits = st.model:apply_source_change(buf, h[1], h[2], h[3])
-        -- The quilt has edits of its own that aren't in the sources yet. Keep the model right; the flush rereads.
-        if st.dirty or st.raced then
-          st.raced = true
-          schedule_flush(st)
-        else
-          enqueue_quilt_edits(st, edits)
-        end
+        follow_source(st, st.model:apply_source_change(buf, h[1], h[2], h[3]))
       end
     end,
     on_reload = function(_, buf)
       if alive(st) and st.attached[buf] then
         st.cache[buf] = api.nvim_buf_get_lines(buf, 0, -1, false)
-        local edits = st.model:clamp(buf, api.nvim_buf_line_count(buf))
-        if st.dirty or st.raced then
-          st.raced = true
-          schedule_flush(st)
-        else
-          enqueue_quilt_edits(st, edits)
-        end
+        follow_source(st, st.model:clamp(buf, api.nvim_buf_line_count(buf)))
       end
     end,
     on_detach = function(_, buf)
