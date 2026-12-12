@@ -539,6 +539,58 @@ T[":checktime reload of a source after an outside change on disk clamps and rere
   H.check(child, qbuf)
 end
 
+-- a1..a20 on disk gets five new lines on top, loses a3, and a15 changes. a10 ends up on row 13, a15 on row 18.
+local function moved_on_disk(path)
+  local lines = H.lines("a", 20)
+  lines[15] = "a15 changed"
+  table.remove(lines, 3)
+  for i = 5, 1, -1 do
+    table.insert(lines, 1, "new" .. i)
+  end
+  vim.fn.writefile(lines, path)
+  local t = os.time() + 10
+  vim.uv.fs_utime(path, t, t)
+  return lines
+end
+
+local function reload_follows_text(reload)
+  local fx = H.setup(child, { ["a.lua"] = H.lines("a", 20), ["b.lua"] = H.lines("b", 10) })
+  H.config(child, { context = 0 })
+  local a = fx.paths["a.lua"]
+  local qbuf = H.quilt_qf(child, { { a, 10 }, { a, 15 }, { fx.paths["b.lua"], 3 } })
+  eq(H.quilt_lines(child, qbuf), { "a10", "a15", "b3" })
+
+  local disk = moved_on_disk(a)
+  reload(a)
+  H.settle(child, qbuf)
+
+  eq(H.buf_lines(child, a), disk)
+  eq(H.spans_of(child, qbuf, a), { { 13, 1 }, { 18, 1 } })
+  eq(H.quilt_lines(child, qbuf), { "a10", "a15 changed", "b3" })
+  H.check(child, qbuf)
+
+  H.go(child, 0)
+  child.type_keys("A!<Esc>")
+  H.settle(child, qbuf)
+  eq(H.buf_lines(child, a), set(disk, 14, "a10!"))
+  H.check(child, qbuf)
+end
+
+T[":checktime reload keeps each excerpt on its text when lines move on disk"] = function()
+  reload_follows_text(function(a)
+    child.o.autoread = true
+    child.cmd("checktime " .. H.bufnr(child, a))
+  end)
+end
+
+T[":e! on a source keeps each excerpt on its text when lines move on disk"] = function()
+  reload_follows_text(function(a)
+    child.cmd("split " .. vim.fn.fnameescape(a))
+    child.cmd("edit!")
+    child.cmd("close")
+  end)
+end
+
 T["rename through the fake LSP updates the source and the quilt"] = function()
   local a_lines = set(set(H.lines("a", 10), 5, "local foo = 1"), 9, "foo()")
   local b_lines = set(H.lines("b", 10), 3, "print(foo)")

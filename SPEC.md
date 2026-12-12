@@ -381,9 +381,13 @@ How sync works:
    `:%s` over a whole file doesn't grow an excerpt to cover it.
 11. A same-size rewrite of a range that drops several marks onto one row, as
    `:sort` does, keeps each span's rows in place.
-12. `on_reload` of a source calls `model:clamp`. Some reloads detach instead.
-   So `on_detach` checks on the next tick: when the source is loaded again,
-   it attaches again and clamps. Only when it stays unloaded are its spans
+12. `on_reload` of a source diffs the new text against the cached copy and
+   feeds each hunk to `apply_source_change`, so every excerpt stays on its
+   text when lines move around it. Paired rows go row by row, so an excerpt
+   never grows to cover a rewrite. Then `model:clamp` rereads every span.
+   Some reloads detach instead. So `on_detach` checks on the next tick: when
+   the source is loaded again, it attaches again and does the same, with the
+   copy read before the flush. Only when it stays unloaded are its spans
    removed.
 13. `:e!` in the quilt runs `BufReadCmd`, which rereads every span and
    attaches again. `:bd` and `:bw` end the quilt.

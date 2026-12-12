@@ -414,9 +414,10 @@ end
 
 -- A formatter may replace a whole file to change two lines. Diff against our copy of the source so only the
 -- rows that really changed reach the model, and excerpts don't swallow the file.
-local function source_hunks(old, new, first)
+-- `big` is the most paired rows a hunk may have before it goes row by row. A reload passes 0.
+local function source_hunks(old, new, first, big)
   -- vim.diff reads an empty side as one empty line, so those never go through it.
-  if #old + #new <= 4 or #old == 0 or #new == 0 then
+  if (big > 0 and #old + #new <= 4) or #old == 0 or #new == 0 then
     return { { first, first + #old, new } }
   end
   local hunks = {}
@@ -430,7 +431,7 @@ local function source_hunks(old, new, first)
     -- A big hunk (`:%s` over a whole file) goes row by row, so an excerpt doesn't grow to cover the file.
     -- A small one grows the excerpts it touches, so the whole change shows.
     local pairs_n = math.min(ca, cb)
-    if pairs_n <= BIG_HUNK then
+    if pairs_n <= big then
       pairs_n = 0
     end
     for k = 0, pairs_n - 1 do
@@ -477,6 +478,18 @@ local function follow_source(st, edits)
   end
 end
 
+-- A reload (`:checktime`, `:e!`) replaces the whole source. Diff it against `old`, our copy from before, so
+-- each excerpt stays on its text when lines move around it. Changed rows go row by row, so an excerpt never
+-- grows to cover a rewrite. The clamp then rereads every excerpt, in case `old` was already stale.
+local function follow_reload(st, buf, old)
+  local new = api.nvim_buf_get_lines(buf, 0, -1, false)
+  st.cache[buf] = new
+  for _, h in ipairs(source_hunks(old or new, new, 0, 0)) do
+    follow_source(st, st.model:apply_source_change(buf, h[1], h[2], h[3]))
+  end
+  follow_source(st, st.model:clamp(buf, #new))
+end
+
 function attach_source(st, src)
   if st.attached[src] then
     return
@@ -502,14 +515,13 @@ function attach_source(st, src)
       if st.applying[buf] then
         return
       end
-      for _, h in ipairs(source_hunks(old, lines, first)) do
+      for _, h in ipairs(source_hunks(old, lines, first, BIG_HUNK)) do
         follow_source(st, st.model:apply_source_change(buf, h[1], h[2], h[3]))
       end
     end,
     on_reload = function(_, buf)
       if alive(st) and st.attached[buf] then
-        st.cache[buf] = api.nvim_buf_get_lines(buf, 0, -1, false)
-        follow_source(st, st.model:clamp(buf, api.nvim_buf_line_count(buf)))
+        follow_reload(st, buf, st.cache[buf])
       end
     end,
     on_detach = function(_, buf)
@@ -518,12 +530,14 @@ function attach_source(st, src)
         if not alive(st) then
           return
         end
+        -- Read before the flush: a flush that rebuilds attaches again and overwrites our copy.
+        local old = st.cache[buf]
         M.flush(st.qbuf)
         -- `:e!` detaches and loads the buffer again in one go.
         if api.nvim_buf_is_loaded(buf) then
           st.cache[buf] = nil
           attach_source(st, buf)
-          enqueue_quilt_edits(st, st.model:clamp(buf, api.nvim_buf_line_count(buf)))
+          follow_reload(st, buf, old)
           M.flush(st.qbuf)
           return
         end

@@ -137,6 +137,7 @@ and drives it with keys.
 - [ ] `]]` / `[[` move between excerpts
 - [ ] `<CR>` opens the source at the right line
 - [ ] `:e!` on a source after an outside change on disk (clamp + reread)
+- [ ] `:checktime` and `:e!` after lines move on disk keep each excerpt on its text
 - [ ] rename through the fake LSP updates the source and the quilt
 - [ ] wiping the quilt detaches and unloads buffers it loaded
 - [ ] after every e2e test, the quilt equals the source rows of each span
