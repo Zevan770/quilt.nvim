@@ -28,8 +28,11 @@ https://github.com/user-attachments/assets/58f7f814-67e0-4eae-adb8-2d1c6fb8b1b4
   rename show up in the quilt.
 - `:w` writes every changed file with its normal autocmds, so format-on-save
   still runs.
-- LSP works inside the quilt: hover, definition, rename, code actions,
-  references.
+- LSP works inside the quilt through an in-process LSP server in front of
+  your source clients: hover, definition, declaration, type definition,
+  implementation, references, document highlight, document symbols, rename,
+  and code actions. Keymaps come from Neovim's LSP defaults and your own LSP
+  configuration; quilt sets no LSP keymaps of its own.
 
 ## Install
 
@@ -63,11 +66,10 @@ vim.pack.add({ "https://github.com/rashedInt32/quilt.nvim" })
 | `]]` / `[[` | next / previous excerpt |
 | `+` / `-` | more / less context |
 | `zd` | drop this excerpt from the quilt |
-| `K` | hover |
-| `gd` / `gri` | definition / implementation, inside the quilt when it's there |
-| `grn` | rename |
-| `gra` | code action |
-| `grr` | references, as a new quilt |
+
+LSP actions use the standard Neovim LSP mappings and whatever your LSP
+configuration sets up. Quilt does not add its own LSP keymaps. `:Quilt refs`
+still opens references in a new quilt, from a quilt or a normal buffer.
 
 ## Config
 
@@ -80,8 +82,6 @@ require("quilt").setup({
   keys = {
     open = "<CR>", next = "]]", prev = "[[",
     expand = "+", shrink = "-", drop = "zd",
-    hover = "K", definition = "gd", implementation = "gri",
-    rename = "grn", code_action = "gra", references = "grr",
   },
 })
 ```

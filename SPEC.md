@@ -83,8 +83,10 @@ notice and opens nothing.
 
 ### Keys in the quilt
 
-All keys are buffer-local and configurable. They follow Neovim's 0.11 LSP
-defaults so muscle memory works.
+Quilt keys are buffer-local and configurable. LSP features use Neovim's
+standard LSP client commands and mappings, so their keymaps come from
+Neovim's LSP defaults and the user's LSP configuration. Quilt sets no LSP
+keymaps of its own.
 
 | Key | Action |
 | --- | --- |
@@ -92,12 +94,9 @@ defaults so muscle memory works.
 | `]]` / `[[` | next / previous excerpt |
 | `+` / `-` | grow / shrink context around this excerpt by `context` lines |
 | `zd` | drop this excerpt from the quilt, source untouched |
-| `K` | hover |
-| `gd` | definition. Moves inside the quilt when the target is in it |
-| `grn` | rename |
-| `gra` | code action |
-| `grr` | references, as a new quilt |
-| `gri` | implementation, same as `gd` |
+
+`:Quilt refs` still builds a new quilt from LSP references under the cursor,
+both inside a quilt and in a normal buffer.
 
 ### Config
 
@@ -117,10 +116,10 @@ require("quilt").setup({
 lua/quilt/
   model.lua    pure excerpt model, no vim.api
   sources.lua  hits from qf / grep / diagnostics / git, hits -> ranges
-  lsp.lua      LSP requests against a source position
+  lsp.lua      in-process LSP server bridging quilt positions to source clients
   decor.lua    headers, status column, highlight and diagnostic projection
   buffer.lua   the quilt buffer: two-way sync, write, edge-intent keys
-  actions.lua  action keys in a quilt: open, move, expand, shrink, drop, LSP
+  actions.lua  action keys in a quilt: open, move, expand, shrink, drop
   init.lua     setup, config, commands entry points
 plugin/quilt.lua  the :Quilt command
 ```
@@ -129,7 +128,10 @@ Only `buffer.lua` and `init.lua` know about all the other modules.
 `model.lua` knows nothing about Neovim. `lsp.lua`, `decor.lua`, and
 `sources.lua` know nothing about the quilt buffer's sync. `actions.lua`
 reads the model and changes what the quilt shows only through
-`buffer.view`.
+`buffer.view`. `lsp.lua` runs one shared in-process client and tracks the
+quilt buffers attached to the server; `buffer.lua` calls its `attach` and
+`detach`, `init.lua` calls its `references`, and sync still flows through
+the source buffers as usual.
 
 ### Shared types
 
@@ -253,8 +255,11 @@ S.unload(bufs)                  -- unloads them again when unmodified and not sh
 
 ### lsp.lua
 
-Every function takes a source position, so it works the same from the quilt
-or from a normal buffer.
+`lsp.lua` runs one shared in-process LSP server named `quilt` in front of the
+source buffers' LSP clients. Standard Neovim LSP commands and user mappings
+talk to this server on quilt buffers; the server translates quilt positions
+to source positions, forwards requests to the source clients, and translates
+results back. The quilt sets no LSP keymaps.
 
 ```lua
 ---@class quilt.Pos
@@ -263,22 +268,44 @@ or from a normal buffer.
 ---@field col integer   byte column
 
 local L = require("quilt.lsp")
-L.hover(pos)
-L.definition(pos, opts)      -- opts.on_location(bufnr, row, col) -> handled?
-L.implementation(pos, opts)  -- same shape as definition
-L.references(pos, cb)        -- cb(quilt.Hit[] | nil, err)
-L.rename(pos, new_name?)     -- prompts with vim.ui.input when nil
-L.code_action(pos)           -- vim.ui.select, then apply edit or command
+L.attach(qbuf, model)        -- start or reuse the server and attach qbuf
+L.detach(qbuf)               -- detach qbuf; stop the server with the last quilt
+L.references(pos, cb)        -- cb(quilt.Hit[] | nil, err); used by :Quilt refs
 ```
 
-- The position goes out in each client's own offset encoding.
-- With no client attached to `pos.src` that supports the method, the call
-  shows one notice and does nothing.
-- `definition` asks `on_location` first. When that returns true, it does
-  nothing more. Otherwise it opens the location with
-  `vim.lsp.util.show_document`.
-- `rename` and `code_action` apply workspace edits to the sources. The quilt
-  sees those edits through normal source sync.
+- The server advertises UTF-8 position encoding and hover, definition,
+  declaration, type definition, implementation, references, document
+  highlight, document symbol, rename (with `prepareRename`), code action
+  (with `resolve`), and an internal `workspace/executeCommand` command.
+- It maps quilt positions through `model:locate` into the source buffer,
+  sends each request to the source clients that support it in their own
+  offset encoding, and maps responses back to the quilt.
+- Locations whose source row is visible in any open quilt map to that
+  quilt's URI and range, so jumps land inside the quilt. Other locations
+  keep their source URI. Hover content is preserved and its range mapped.
+  Document highlights and document symbols are mapped/filtered to the
+  current quilt.
+- References, implementation, definition, declaration, and type definition
+  return standard LSP locations. Neovim's default handlers therefore use
+  the standard jump or quickfix behaviour; quickfix entries for visible
+  targets point at the open quilt buffers.
+- `rename` forwards `prepareRename` when the source supports it. If a source
+  supports rename but not `prepareRename`, the server returns the word under
+  the cursor as the default range and placeholder. `rename` converts the
+  workspace edit to UTF-8 and lets Neovim apply it to the source buffers;
+  the quilt follows through normal source sync.
+- `codeAction` aggregates actions from all source clients and passes the
+  relevant source diagnostics. Edits are converted to UTF-8. Command-only
+  actions and actions with a command are routed back to their originating
+  source client through the internal `quilt.execute` command, and
+  `codeAction/resolve` is forwarded to the originating client before the
+  final action is applied.
+- With no supporting source client or no result, the standard Neovim LSP
+  handler shows its normal notice; no request is sent to a source that does
+  not support the method.
+- `L.references(pos, cb)` requests source clients directly and returns
+  `quilt.Hit[]` for `:Quilt refs`. It works from a quilt or a normal buffer.
+  With no supporting client it shows one notice and calls `cb(nil, err)`.
 
 ### decor.lua
 

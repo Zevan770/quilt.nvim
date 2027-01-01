@@ -11,12 +11,6 @@ local defaults = {
     expand = "+",
     shrink = "-",
     drop = "zd",
-    hover = "K",
-    definition = "gd",
-    rename = "grn",
-    code_action = "gra",
-    references = "grr",
-    implementation = "gri",
   },
 }
 

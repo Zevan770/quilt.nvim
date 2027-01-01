@@ -92,16 +92,27 @@ concatenated source rows of each span. Invariants 2 to 4 are checked too.
 
 A fake server started with `vim.lsp.start({ cmd = function(dispatchers) ... })`
 lives in `tests/helpers/fake_lsp.lua`. It records requests and answers from a
-table the test sets.
+table the test sets. Quilt's shared in-process server runs in front of it.
 
 - [ ] position goes out in utf-16 and in utf-8 for a line with multibyte text
 - [ ] hover opens a float with the markdown content
-- [ ] definition calls on_location first and stops when it returns true
-- [ ] definition falls back to show_document when on_location returns false
-- [ ] references returns hits with rows and paths
-- [ ] rename applies the workspace edit to the source buffer
-- [ ] code_action applies an edit chosen through vim.ui.select (stubbed)
-- [ ] no client: one notice, no error
+- [ ] definition jumps inside the quilt for a visible target
+- [ ] definition opens the source file for a target outside the quilt
+- [ ] declaration and typeDefinition map to quilt coordinates
+- [ ] implementation and references use the standard quickfix list with
+      quilt URIs
+- [ ] documentHighlight maps ranges back to the quilt
+- [ ] documentSymbol maps DocumentSymbol and SymbolInformation to the quilt
+- [ ] rename converts the source range from utf-16 and applies to the source
+- [ ] rename forwards prepareRename when the source supports it
+- [ ] codeAction converts edit ranges and applies the chosen action
+- [ ] codeAction routes source commands back to the source client
+- [ ] codeAction resolve is forwarded to the source client
+- [ ] no source client gives standard Neovim notices for every method
+- [ ] `:Quilt refs` works from a non-quilt source buffer
+- [ ] the in-process client is shared across quilts and detached with the
+      last one
+- [ ] reloading with `:e!` keeps the quilt client attached
 
 ## 5. decor (tests/test_decor.lua)
 
@@ -138,7 +149,8 @@ and drives it with keys.
 - [ ] `<CR>` opens the source at the right line
 - [ ] `:e!` on a source after an outside change on disk (clamp + reread)
 - [ ] `:checktime` and `:e!` after lines move on disk keep each excerpt on its text
-- [ ] rename through the fake LSP updates the source and the quilt
+- [ ] rename through standard LSP keys and the in-process server updates the
+      source and the quilt
 - [ ] wiping the quilt detaches and unloads buffers it loaded
 - [ ] after every e2e test, the quilt equals the source rows of each span
       (the same oracle as the fuzz test, read from real buffers)

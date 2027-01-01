@@ -633,6 +633,7 @@ local function cleanup(st)
     return
   end
   st.dead = true
+  require("quilt.lsp").detach(st.qbuf)
   states[st.qbuf] = nil
   vim.on_key(nil, api.nvim_create_namespace("quilt.keys." .. st.qbuf))
   st.timer:stop()
@@ -778,6 +779,7 @@ function M.open(ranges, opts)
       st.queue, st.dirty, st.raced = {}, false, false
       rebuild(st)
       attach_quilt(st)
+      require("quilt.lsp").attach(qbuf, st.model)
     end,
   })
   api.nvim_create_autocmd("WinScrolled", {
@@ -826,6 +828,7 @@ function M.open(ranges, opts)
   api.nvim_win_set_buf(win, qbuf)
   api.nvim_win_set_cursor(win, { 1, 0 })
   setup_window(win)
+  require("quilt.lsp").attach(qbuf, st.model)
   return qbuf
 end
 

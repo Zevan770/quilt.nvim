@@ -31,11 +31,11 @@ All keys are buffer-local to the quilt. Set any to `false` in |quilt-config|.
 ]] [[       next / previous excerpt
 + -         more / less context around this excerpt
 zd          drop this excerpt from the quilt; the file is untouched
-K           hover
-gd gri      definition / implementation; inside the quilt when it's there
-grn         rename
-gra         code action
-grr         references, as a new quilt
+
+The quilt runs an in-process LSP server in front of your source clients, so
+standard LSP features work in the quilt. Quilt sets no LSP keymaps; they come
+from Neovim's LSP defaults and your LSP configuration. `:Quilt refs` opens a
+new quilt from LSP references, in a quilt or a normal buffer.
 
 The quilt also maps `o`, `O`, `p`, `P`, `]p`, `[p`, `gp` and `gP` to
 themselves. They record which excerpt a new line at an edge belongs to. Puts
@@ -70,9 +70,7 @@ CONFIG                                                        *quilt-config*
     context = 3,         -- lines of context around each hit
     max_excerpts = 200,  -- refuse to build a bigger quilt
     keys = { open = "<CR>", next = "]]", prev = "[[", expand = "+",
-             shrink = "-", drop = "zd", hover = "K", definition = "gd",
-             implementation = "gri", rename = "grn", code_action = "gra",
-             references = "grr" },
+             shrink = "-", drop = "zd" },
   })
 <
 Highlight groups: `QuiltHeader`, `QuiltHeaderPath`, `QuiltHeaderLnum`,

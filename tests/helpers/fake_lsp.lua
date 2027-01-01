@@ -13,10 +13,15 @@ local function capabilities(encoding)
     positionEncoding = encoding,
     hoverProvider = true,
     definitionProvider = true,
+    declarationProvider = true,
+    typeDefinitionProvider = true,
     implementationProvider = true,
     referencesProvider = true,
+    documentHighlightProvider = true,
+    documentSymbolProvider = true,
     renameProvider = true,
     codeActionProvider = { resolveProvider = true },
+    executeCommandProvider = { commands = { "fake.command" } },
   }
 end
 
@@ -26,7 +31,7 @@ local function make_cmd(server)
     local rpc = {}
     function rpc.request(method, params, callback)
       if method == "initialize" then
-        local result = { capabilities = capabilities(server.encoding), offsetEncoding = server.encoding }
+        local result = { capabilities = server.capabilities, offsetEncoding = server.encoding }
         vim.schedule(function()
           callback(nil, result)
         end)
@@ -75,8 +80,13 @@ end
 function F.start(buf, opts)
   opts = opts or {}
   counter = counter + 1
+  local caps = capabilities(opts.encoding or "utf-16")
+  for name, value in pairs(opts.capabilities or {}) do
+    caps[name] = value
+  end
   local server = {
     encoding = opts.encoding or "utf-16",
+    capabilities = caps,
     handlers = opts.handlers or {},
     requests = {},
     notifications = {},
