@@ -4,6 +4,9 @@ local M = {}
 
 local api = vim.api
 local uri_api = vim.uri
+local make_text_document_params = vim.lsp.util.make_text_document_params
+local rpc_response_error = vim.lsp.rpc_response_error
+local ErrorCodes = vim.lsp.protocol.ErrorCodes
 
 ---@class quilt.LSPBridge
 ---@field qbuf integer
@@ -40,10 +43,7 @@ local function is_nil(value)
 end
 
 local function uri_from_buf(buf)
-  if uri_api and uri_api.from_buf then
-    return uri_api.from_buf(buf)
-  end
-  return vim.uri_from_bufnr(buf)
+  return make_text_document_params(buf).uri
 end
 
 local function uri_to_buf(uri)
@@ -113,7 +113,7 @@ end
 
 local function source_position_params(e, client, byte_col)
   return {
-    textDocument = { uri = uri_from_buf(e.src) },
+    textDocument = make_text_document_params(e.src),
     position = source_position(client, e.src, e.src_row, byte_col),
   }
 end
@@ -244,47 +244,23 @@ local function location_list(result)
 end
 
 local function request_clients(clients, method, params_fn, bufnr, cb)
-  local entries = {}
-  local pending = #clients
-  local finished = false
-  local function finish()
-    if finished then
-      return
-    end
-    finished = true
-    cb(entries)
+  if #clients == 0 then
+    return cb({})
   end
-  local function add(entry)
-    table.insert(entries, entry)
-    pending = pending - 1
-    if pending == 0 then
-      finish()
-    end
-  end
-  for _, client in ipairs(clients) do
-    local params = params_fn(client)
-    local responded = false
-    local function on_result(err, result)
-      if responded then
-        return
+  vim.lsp.buf_request_all(bufnr, method, params_fn, function(results)
+    local entries = {}
+    for _, client in ipairs(clients) do
+      local response = results[client.id]
+      if response then
+        table.insert(entries, {
+          client = client,
+          err = is_nil(response.err) and nil or response.err,
+          result = response.result,
+        })
       end
-      responded = true
-      add({
-        client = client,
-        err = is_nil(err) and nil or err,
-        result = result,
-      })
     end
-    local ok, request_err = pcall(client.request, client, method, params, on_result, bufnr)
-    if not ok and not responded then
-      responded = true
-      add({
-        client = client,
-        err = request_err,
-        result = nil,
-      })
-    end
-  end
+    cb(entries)
+  end)
 end
 
 local function first_error(entries)
@@ -531,22 +507,21 @@ server_handlers["textDocument/documentSymbol"] = function(params, respond)
     return respond(nil, nil)
   end
   local method = "textDocument/documentSymbol"
-  local items = {}
+  local srcs = {}
   local seen = {}
   for _, span in ipairs(e.model:spans()) do
-    for _, client in ipairs(vim.lsp.get_clients({ bufnr = span.src, method = method })) do
-      local key = tostring(client.id) .. ":" .. tostring(span.src)
-      if not seen[key] then
-        seen[key] = true
-        table.insert(items, { client = client, src = span.src })
+    if not seen[span.src] then
+      seen[span.src] = true
+      if #vim.lsp.get_clients({ bufnr = span.src, method = method }) > 0 then
+        table.insert(srcs, span.src)
       end
     end
   end
-  if #items == 0 then
+  if #srcs == 0 then
     return respond(nil, nil)
   end
   local entries = {}
-  local pending = #items
+  local pending = #srcs
   local function finish()
     local out = {}
     local qbuf_uri = uri_from_buf(e.qbuf)
@@ -583,39 +558,27 @@ server_handlers["textDocument/documentSymbol"] = function(params, respond)
       respond(nil, out)
     end
   end
-  for _, item in ipairs(items) do
-    local responded = false
-    local function on_result(err, result)
-      if responded then
-        return
+  for _, src in ipairs(srcs) do
+    local src_buf = src
+    local clients = vim.lsp.get_clients({ bufnr = src_buf, method = method })
+    request_clients(
+      clients,
+      method,
+      function()
+        return { textDocument = make_text_document_params(src_buf) }
+      end,
+      src_buf,
+      function(src_entries)
+        for _, entry in ipairs(src_entries) do
+          entry.src = src_buf
+          table.insert(entries, entry)
+        end
+        pending = pending - 1
+        if pending == 0 then
+          finish()
+        end
       end
-      responded = true
-      table.insert(entries, {
-        client = item.client,
-        src = item.src,
-        err = is_nil(err) and nil or err,
-        result = result,
-      })
-      pending = pending - 1
-      if pending == 0 then
-        finish()
-      end
-    end
-    local request_params = { textDocument = { uri = uri_from_buf(item.src) } }
-    local ok, request_err = pcall(item.client.request, item.client, method, request_params, on_result, item.src)
-    if not ok and not responded then
-      responded = true
-      table.insert(entries, {
-        client = item.client,
-        src = item.src,
-        err = request_err,
-        result = nil,
-      })
-      pending = pending - 1
-      if pending == 0 then
-        finish()
-      end
-    end
+    )
   end
 end
 
@@ -771,7 +734,7 @@ server_handlers["textDocument/rename"] = function(params, respond)
     end
     local ok, converted = pcall(convert_workspace_edit, result, encoding(client))
     if not ok then
-      return respond({ code = -32603, message = tostring(converted) }, nil)
+      return respond(rpc_response_error(ErrorCodes.InternalError, tostring(converted)), nil)
     end
     respond(nil, converted)
   end, e.src)
@@ -894,7 +857,7 @@ server_handlers["textDocument/codeAction"] = function(params, respond)
       end
       ctx.diagnostics = context.diagnostics
       return {
-        textDocument = { uri = uri_from_buf(e.src) },
+        textDocument = make_text_document_params(e.src),
         range = range,
         context = ctx,
       }
@@ -948,7 +911,7 @@ server_handlers["codeAction/resolve"] = function(action, respond)
     end
     local ok, transformed = pcall(transform_code_action, resolved, client, { src = info.src })
     if not ok then
-      return respond({ code = -32603, message = tostring(transformed) }, nil)
+      return respond(rpc_response_error(ErrorCodes.InternalError, tostring(transformed)), nil)
     end
     respond(nil, transformed)
   end, info.src)
@@ -956,23 +919,23 @@ end
 
 server_handlers["workspace/executeCommand"] = function(params, respond)
   if type(params) ~= "table" or params.command ~= "quilt.execute" then
-    return respond({ code = -32602, message = "unknown command" }, nil)
+    return respond(rpc_response_error(ErrorCodes.InvalidParams, "unknown command"), nil)
   end
   local args = type(params.arguments) == "table" and params.arguments or {}
   local source_id, cmd, src = args[1], args[2], args[3]
   local client = type(source_id) == "number" and vim.lsp.get_client_by_id(source_id) or nil
   if not client or type(cmd) ~= "table" then
-    return respond({ code = -32602, message = "invalid quilt command" }, nil)
+    return respond(rpc_response_error(ErrorCodes.InvalidParams, "invalid quilt command"), nil)
   end
   if not src then
     src = next(client.attached_buffers or {})
   end
   if not src then
-    return respond({ code = -32602, message = "source buffer not found" }, nil)
+    return respond(rpc_response_error(ErrorCodes.InvalidParams, "source buffer not found"), nil)
   end
   local ok, err = pcall(client.exec_cmd, client, cmd, { bufnr = src })
   if not ok then
-    return respond({ code = -32603, message = tostring(err) }, nil)
+    return respond(rpc_response_error(ErrorCodes.InternalError, tostring(err)), nil)
   end
   respond(nil, vim.NIL)
 end
@@ -984,7 +947,7 @@ local function normalize_error(err)
   if type(err) == "table" then
     return err
   end
-  return { code = -32603, message = tostring(err) }
+  return rpc_response_error(ErrorCodes.InternalError, tostring(err))
 end
 
 local function make_cmd(dispatchers)
@@ -1006,7 +969,7 @@ local function make_cmd(dispatchers)
     end
     local handler = server_handlers[method]
     if not handler then
-      callback({ code = -32601, message = "method not found: " .. tostring(method) }, nil)
+      callback(rpc_response_error(ErrorCodes.MethodNotFound, "method not found: " .. tostring(method)), nil)
       return true, request_id
     end
     local responded = false
@@ -1019,7 +982,7 @@ local function make_cmd(dispatchers)
     end
     local ok, err = pcall(handler, params, respond)
     if not ok and not responded then
-      respond({ code = -32603, message = tostring(err) }, nil)
+      respond(rpc_response_error(ErrorCodes.InternalError, tostring(err)), nil)
     end
     return true, request_id
   end
@@ -1114,35 +1077,39 @@ function M.references(pos, cb)
     notify("no LSP client supports " .. method, vim.log.levels.WARN)
     return cb(nil, "no LSP client supports " .. method)
   end
-  local hits, pending, failed = {}, #clients, nil
-  for _, client in ipairs(clients) do
-    local params = {
-      textDocument = { uri = uri_from_buf(pos.src) },
-      position = source_position(client, pos.src, pos.row, pos.col),
-      context = { includeDeclaration = true },
-    }
-    client:request(method, params, function(err, result)
-      if not is_nil(err) then
-        failed = type(err) == "table" and (err.message or "request failed") or tostring(err)
-      end
-      for _, loc in ipairs(location_list(result)) do
-        local s, e = loc.range.start, loc.range["end"]
-        local end_row = e.line + ((e.character == 0 and e.line > s.line) and 0 or 1)
-        table.insert(hits, {
-          path = uri_to_fname(loc.uri),
-          row = s.line,
-          end_row = math.max(end_row, s.line + 1),
-        })
-      end
-      pending = pending - 1
-      if pending == 0 then
-        if #hits == 0 and failed then
-          return cb(nil, failed)
+  local hits, failed = {}, nil
+  request_clients(
+    clients,
+    method,
+    function(client)
+      return {
+        textDocument = make_text_document_params(pos.src),
+        position = source_position(client, pos.src, pos.row, pos.col),
+        context = { includeDeclaration = true },
+      }
+    end,
+    pos.src,
+    function(entries)
+      for _, entry in ipairs(entries) do
+        if not is_nil(entry.err) then
+          failed = type(entry.err) == "table" and (entry.err.message or "request failed") or tostring(entry.err)
         end
-        cb(hits)
+        for _, loc in ipairs(location_list(entry.result)) do
+          local s, e = loc.range.start, loc.range["end"]
+          local end_row = e.line + ((e.character == 0 and e.line > s.line) and 0 or 1)
+          table.insert(hits, {
+            path = uri_to_fname(loc.uri),
+            row = s.line,
+            end_row = math.max(end_row, s.line + 1),
+          })
+        end
       end
-    end, pos.src)
-  end
+      if #hits == 0 and failed then
+        return cb(nil, failed)
+      end
+      cb(hits)
+    end
+  )
 end
 
 return M
