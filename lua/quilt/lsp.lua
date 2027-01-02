@@ -316,8 +316,24 @@ local function resolve_range(params)
   return e
 end
 
+local function clients_for_buf(bufnr, method)
+  if models[bufnr] then
+    return {}
+  end
+  local out = {}
+  for _, client in ipairs(vim.lsp.get_clients({ bufnr = bufnr, method = method })) do
+    -- A quilt buffer is never a source buffer. If this client is attached,
+    -- refuse the bridge instead of forwarding a request back into itself.
+    if client_id and client.id == client_id then
+      return {}
+    end
+    table.insert(out, client)
+  end
+  return out
+end
+
 local function clients_for(e, method)
-  return vim.lsp.get_clients({ bufnr = e.src, method = method })
+  return clients_for_buf(e.src, method)
 end
 
 local function transform_hover(result, e, client)
@@ -512,7 +528,7 @@ server_handlers["textDocument/documentSymbol"] = function(params, respond)
   for _, span in ipairs(e.model:spans()) do
     if not seen[span.src] then
       seen[span.src] = true
-      if #vim.lsp.get_clients({ bufnr = span.src, method = method }) > 0 then
+      if #clients_for_buf(span.src, method) > 0 then
         table.insert(srcs, span.src)
       end
     end
@@ -560,7 +576,7 @@ server_handlers["textDocument/documentSymbol"] = function(params, respond)
   end
   for _, src in ipairs(srcs) do
     local src_buf = src
-    local clients = vim.lsp.get_clients({ bufnr = src_buf, method = method })
+    local clients = clients_for_buf(src_buf, method)
     request_clients(
       clients,
       method,
@@ -899,7 +915,7 @@ server_handlers["codeAction/resolve"] = function(action, respond)
     return respond(nil, action)
   end
   local client = vim.lsp.get_client_by_id(info.source_id)
-  if not client or not client:supports_method("codeAction/resolve") then
+  if not client or (client_id and client.id == client_id) or not client:supports_method("codeAction/resolve") then
     return respond(nil, action)
   end
   client:request("codeAction/resolve", info.action, function(err, resolved)
@@ -924,7 +940,7 @@ server_handlers["workspace/executeCommand"] = function(params, respond)
   local args = type(params.arguments) == "table" and params.arguments or {}
   local source_id, cmd, src = args[1], args[2], args[3]
   local client = type(source_id) == "number" and vim.lsp.get_client_by_id(source_id) or nil
-  if not client or type(cmd) ~= "table" then
+  if not client or (client_id and client.id == client_id) or type(cmd) ~= "table" then
     return respond(rpc_response_error(ErrorCodes.InvalidParams, "invalid quilt command"), nil)
   end
   if not src then
@@ -1072,7 +1088,7 @@ end
 ---@param cb fun(hits: quilt.Hit[]?, err: string?)
 function M.references(pos, cb)
   local method = "textDocument/references"
-  local clients = vim.lsp.get_clients({ bufnr = pos.src, method = method })
+  local clients = clients_for_buf(pos.src, method)
   if #clients == 0 then
     notify("no LSP client supports " .. method, vim.log.levels.WARN)
     return cb(nil, "no LSP client supports " .. method)

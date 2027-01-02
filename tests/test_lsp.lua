@@ -617,4 +617,18 @@ T["reloading with :e! keeps the quilt client attached"] = function()
   close_floats()
 end
 
+T["requests do not recurse when a model points at its own quilt buffer"] = function()
+  local buf = api.nvim_create_buf(true, false)
+  api.nvim_buf_set_name(buf, "quilt://test/self")
+  api.nvim_buf_set_lines(buf, 0, -1, false, { "x = 1" })
+  local model = require("quilt.model").new({ { src = buf, start = 0, count = 1 } })
+  L.attach(buf, model)
+  api.nvim_set_current_buf(buf)
+  api.nvim_win_set_cursor(0, { 1, 0 })
+  vim.lsp.buf.definition()
+  wait_notice("No definition found")
+  L.detach(buf)
+  api.nvim_buf_delete(buf, { force = true })
+end
+
 return T

@@ -271,6 +271,20 @@ T["to_ranges accepts hits that carry a bufnr"] = function()
   eq(created, {})
 end
 
+T["to_ranges rejects paths and bufnrs that are quilt buffers"] = function()
+  local buf = vim.api.nvim_create_buf(false, true)
+  vim.api.nvim_buf_set_name(buf, "quilt://test/source")
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, numbered(3))
+  local ranges, created = S.to_ranges({
+    { bufnr = buf, row = 0 },
+    { path = vim.api.nvim_buf_get_name(buf), row = 1 },
+  }, 0)
+  eq(ranges, {})
+  eq(created, {})
+  eq(#notices, 1)
+  eq(notices[1].msg:find("2", 1, true) ~= nil, true)
+end
+
 T["to_ranges drops unreadable paths with one notice"] = function()
   local dir = tmpdir()
   local good = write(dir .. "/good.lua", numbered(3))

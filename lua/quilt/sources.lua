@@ -255,7 +255,7 @@ function M.to_ranges(hits, context)
       return hit.bufnr
     end
     local path = hit.path
-    if not path or path == "" then
+    if not path or path == "" or vim.startswith(path, "quilt://") then
       return nil
     end
     if by_path[path] ~= nil then
